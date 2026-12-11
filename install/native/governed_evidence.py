@@ -1,4 +1,13 @@
-"""UC09.8 acceptance: governed claims require the same archive as every R04 gate."""
+"""UC09.8 acceptance: governed claims require the same archive as every R04 gate.
+
+The governed profile is not qualified at present. Its browser suite drove the
+console that is now archived, and that suite was the only place a release
+measured the limits of concurrent executions and their cgroup memory, the
+denial of a sandbox bypass and of a scratch quota overrun, and how fast a
+revocation stops a running execution. Until those are measured again without
+that console, collect() reports the suites that did run and the release
+collector issues no receipt, so the server refuses network-facing governed use.
+"""
 import hashlib
 import json
 import math
@@ -12,7 +21,10 @@ TOP_CHECKS = {'signed_curl_install_and_verified_unchanged_candidate',
               'installed_payload_readable_by_distinct_guest_uid',
               'installed_private_runtime_preparation_without_downloads',
               'archive_and_installed_inventory_unchanged_after_all_suites',
-              *('exact_installed_'+name for name in ('identity','data','sync','upgrade','browser'))}
+              *('exact_installed_'+name for name in ('identity','data','sync','upgrade'))}
+UNQUALIFIED = dict(suite='browser', reason='the governed browser suite, which drove the archived console: independent '
+    'sign-in sessions, the concurrent execution limit with measured cgroup memory, sandbox bypass and scratch quota '
+    'denial, and revocation during an execution.')
 REQUIRED = {
     'sync': SYNC_REQUIRED['governed'],
     'identity': {
@@ -49,15 +61,6 @@ REQUIRED = {
         'named_uc_transition_uses_source_binary_checkpoint_and_preserves_backup',
         'upgraded_pg_publication_and_metastore_ids_survive_with_rotated_uc_credentials',
         'pre_upgrade_backup_restores_with_its_original_catalog_binary',
-    },
-    'browser': {
-        'independent_oidc_browser_sessions', 'browser_project_creation_and_denied_discovery',
-        'browser_governed_package_ingestion', 'browser_reviewed_snapshot_publication',
-        'reviewed_uc_sharing_and_filtered_discovery', 'browser_bound_spark_query',
-        'source_pinned_service_use_from_browser', 'revocation_during_bound_notebook_execution',
-        'crafted_administration_denied', 'correlated_secret_free_audit',
-        'revoked_session_clears_browser_data', 'concurrent_execution_limit_and_measured_cgroups',
-        'sandbox_bypass_and_scratch_quota_denied', 'revocation_preserves_independent_peer_execution',
     },
 }
 
@@ -122,24 +125,14 @@ def collect(data, env):
         reports[name]=dict(sha256=suite['report_sha256'],checks=sorted(required))
     require(suites['upgrade'].get('predecessor_identity')==pins['platform']['inventory_sha256'],'unqualified predecessor')
     require(suites['sync'].get('exact_installed') is True,'sync did not use installed workers')
-    browser=suites['browser']
-    require(browser.get('tls') is True and browser.get('exact_installed') is True,'browser did not use installed TLS ingress')
-    require(browser.get('console_manifest_sha256')==data['console_manifest_sha256'],'browser asset mismatch')
-    latency=browser.get('revocation_observed_ms')
-    require(type(latency) in (int,float) and math.isfinite(latency) and 0<=latency<=60000,'execution revocation missed its bound')
-    require(browser.get('resource_envelope')==dict(concurrent_executions=2,memory_bytes=2147483648,cpu_count=2,pids=512,scratch_bytes=536870912),
-            'unqualified execution resource envelope')
-    memory=browser.get('execution_memory',[])
-    require(len(memory)==2 and all(type(m.get('current_bytes')) is int and type(m.get('peak_bytes')) is int
-            and 0<m['current_bytes']<=m['peak_bytes']<=2147483648 for m in memory),
-            'missing concurrent cgroup memory observations')
     disable=suites['identity'].get('measurements',{}).get('idp_disable',{})
     interval=[disable.get(k) for k in ('acknowledged_deny_monotonic','observed_closed_monotonic')]
     require(all(type(v) in (int,float) and math.isfinite(v) for v in interval)
             and 0<=interval[1]-interval[0]<300,'IdP disable missed its bound')
-    return dict(status='passed',profile=PROFILE,release_identity=identity,reports=reports,
+    # Never 'passed' while a suite the profile needs is not run: the release
+    # collector issues the governed receipt only for 'passed'.
+    return dict(status='unqualified',unqualified=dict(UNQUALIFIED),profile=PROFILE,release_identity=identity,reports=reports,
                 components={k:components[k] for k in ('keycloak','rootfs_image','rootfs_sha256','gvisor_inventory_sha256',
                     'execution_config_sha256','execution_release_identity','execution_pin_sha256','installer_template_sha256','supervisor_sha256','workload_sha256')},
-                revocation_observed_ms=latency,idp_disable_seconds=interval[1]-interval[0],resource_envelope=browser['resource_envelope'],
-                host_capacity=dict(cpu_count=4,memory_bytes=host['memory_bytes']),
-                execution_memory=[{k:m[k] for k in ('current_bytes','peak_bytes')} for m in memory])
+                idp_disable_seconds=interval[1]-interval[0],
+                host_capacity=dict(cpu_count=4,memory_bytes=host['memory_bytes']))

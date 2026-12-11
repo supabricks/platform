@@ -10,8 +10,9 @@ SUITES = {
     'release-environments': {'qualification.json': 10, 'qualification-kernels.json': 10},
     'release-packages': {'qualification.json': 12},
     'release-environment-lifecycle': {'qualification.json': 8, 'qualification-index.json': 6},
-    'release-environment-console': {'environments.json': 16},
-    'release-notebooks': {'notebooks.json': {'runtime': 26, 'product': 13}},
+    # The console is being rebuilt. Its browser suites (package controls and
+    # the notebook product journey) return with the pages they exercise.
+    'release-notebooks': {'notebooks.json': {'runtime': 26}},
     'release-console': {'console.json': 1},
 }
 

@@ -14,12 +14,6 @@ REQUIRED = {
         'uc05_offline_pack_verify_import_preserve_requirements_without_destination_authority',
         'uc05_two_projects_share_one_publication_without_copies_or_ownership_transfer',
     },
-    'browser': {
-        'producer_created_ingested_and_published_in_browser',
-        'bound_dataset_queried_in_spark_workspace',
-        'live_schema_drift_requires_explicit_reinspection',
-        'notebook_handoff_uses_current_fixed_binding_without_automatic_execution',
-    },
     'recovery': {
         'two_project_bound_read_before_checkpoint',
         'interrupted_restore_remains_guarded_and_original_backup_verifies',
@@ -28,7 +22,9 @@ REQUIRED = {
         'exact_archive_unchanged_after_catalog_restore_and_rebind',
     },
 }
-MINIMUM = dict(service=37, browser=11, recovery=9)
+# The catalog's browser workflow drove the archived console and returns with
+# the catalog pages of the console being rebuilt.
+MINIMUM = dict(service=37, recovery=9)
 
 
 def digest(path):
@@ -48,7 +44,7 @@ def collect(data, env):
     # Imported lazily because R04 owns generic evidence validation.
     from release_evidence import require, sha, metrics, passed
     target=env['archive']['target']
-    passed(data,5,'catalog')
+    passed(data,4,'catalog')
     require(not data.get('failure') and not data.get('active_gate'),'catalog: incomplete gate')
     require(data.get('release_identity')==env['release_sha256'] and data.get('archive')==env['archive'],
             'catalog: mixed release or archive identity')
@@ -67,7 +63,7 @@ def collect(data, env):
             and contract.get('server_commit')==build['source_commit']
             and contract.get('capability_profile')=='local-owner-files-v1','catalog: unsupported metadata contract')
     suites=data.get('suites',{})
-    require(set(suites)==set(REQUIRED),'catalog: missing native, browser or recovery suite')
+    require(set(suites)==set(REQUIRED),'catalog: missing native or recovery suite')
     for name,required in REQUIRED.items():
         suite=suites[name]; checks=suite.get('checks',[])
         require(suite.get('status')=='PASS' and suite.get('exit_code')==0,'catalog: failed '+name)

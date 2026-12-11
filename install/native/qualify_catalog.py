@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""UC08: unchanged curl-installed candidate, native catalog, browser and recovery."""
+"""UC08: unchanged curl-installed candidate, native catalog and recovery."""
 import argparse
 from functools import partial
 import hashlib
@@ -72,17 +72,13 @@ def qualify(args):
             '--data',str(root),'--tree-root','--stop',str(stop),'--report',str(measurement)],env=env)
         fixture=root/'f';fixture.mkdir()
         reports={}
-        for name in ('service','browser','recovery'):
+        for name in ('service','recovery'):
             report['active_gate']=name
             path=root/(name+'.json')
-            if name=='browser':
-                command=[args.node,str(args.console/'scripts/qualify-catalog.mjs'),'--binary',str(binary),
-                         '--root',str(fixture),'--report',str(path)]
-            else:
-                command=[sys.executable,str(ROOT/f'e2e/native/catalog/{name}.py'),
-                    '--exact-installed','--release',str(installed),'--binary',str(binary),
-                    '--uc-runtime',str(installed/'share/unity-catalog'),'--workspace',str(fixture),'--report',str(path)]
-                if name=='recovery' and args.disk_full: command.append('--disk-full')
+            command=[sys.executable,str(ROOT/f'e2e/native/catalog/{name}.py'),
+                '--exact-installed','--release',str(installed),'--binary',str(binary),
+                '--uc-runtime',str(installed/'share/unity-catalog'),'--workspace',str(fixture),'--report',str(path)]
+            if name=='recovery' and args.disk_full: command.append('--disk-full')
             cleanup=root/(name+'.cleanup.json')
             command=[sys.executable,str(ROOT/'install/native/catalog_gate.py'),
                      '--report',str(cleanup),'--data-root',str(fixture),'--',*command]
@@ -97,7 +93,7 @@ def qualify(args):
             reports[name]['cleanup']=json.loads(cleanup.read_text()) if cleanup.exists() else None
             report['suites']=reports
             assert result.returncode==0 and value.get('status')=='PASS', f'{name} catalog gate failed'
-            if name!='browser': assert value['release_identity']==identity
+            assert value['release_identity']==identity
             if name=='service':
                 bootstrap=next(x for x in value['checks'] if x['name']=='installed_private_jre_authenticated_loopback_bootstrap')
                 report['bootstrap']={k:bootstrap[k] for k in ('readiness_seconds','idle_rss_bytes')}
@@ -114,7 +110,7 @@ def qualify(args):
         report['status']='passed'
     except Exception as error:
         report['failure']=dict(type=type(error).__name__,gate=report.get('active_gate','installation'))
-        report['diagnostics']={name:summarize(root/(name+'.private.log')) for name in ('service','browser','recovery')}
+        report['diagnostics']={name:summarize(root/(name+'.private.log')) for name in ('service','recovery')}
         raise
     finally:
         if sampler:
@@ -131,10 +127,9 @@ def qualify(args):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
-    for name in ('directory','console','report'):p.add_argument('--'+name,type=Path,required=True)
+    for name in ('directory','report'):p.add_argument('--'+name,type=Path,required=True)
     p.add_argument('--version',default='v0.1.0-alpha.36')
     p.add_argument('--target',choices=('linux-x86_64','macos-arm64'),required=True)
-    p.add_argument('--node',required=True)
     p.add_argument('--network-evidence',required=True)
     p.add_argument('--disk-full',action='store_true')
     qualify(p.parse_args())

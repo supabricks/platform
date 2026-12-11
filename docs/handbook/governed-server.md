@@ -7,6 +7,17 @@ governed gate. The collector emits a private `r04-evidence.governed.json` receip
 bound to that Linux installation. A source-build report or receipt from another
 archive cannot enable a network-facing listener. macOS remains local-owner only.
 
+> **No receipt is issued at present.** The governed browser suite drove the
+> [archived console](https://github.com/supabricks/console/tree/current-console-final). It was the only place a release
+> measured the concurrent execution limit and its cgroup memory, the denial of a
+> sandbox bypass and of a scratch quota overrun, and revocation during an
+> execution. Until those are measured again without that console, the R04
+> collector reports the governed profile as unqualified and writes no
+> `r04-evidence.governed.json`, so an archive built after alpha.36 refuses a
+> network-facing listener. The identity, data, sync and upgrade suites still
+> run and still gate the release. The rest of this guide applies to an archive
+> that has a receipt.
+
 ## Server and runtime preparation
 
 Use a dedicated OS account and private data directory (mode 0700). That account

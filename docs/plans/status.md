@@ -17,6 +17,16 @@ identities, combined R04/SY08 evidence, the ingress receipt and measured limits.
 This page records delivered scope. Older dated design sections describe their
 starting point and original acceptance criteria, not the current backlog.
 
+**Console archived, 2026-12-11.** The console that the rows below qualified is
+archived at [`current-console-final`](https://github.com/supabricks/console/tree/current-console-final) and is being
+rebuilt. The pinned console is a placeholder page. The release workflow no
+longer runs the console workflow (49 checks), the package controls (16), the
+notebook product journey (13), the catalog browser workflow (11) or the
+governed browser suite (14); each returns with the pages it exercises. Without
+the governed browser suite the governed profile is reported as unqualified and
+no ingress receipt is issued. Everything below about those suites describes
+archives up to alpha.36.
+
 | Workstream | Delivered state | Evidence / current boundary |
 | --- | --- | --- |
 | P00 / E01 / P01–P06 | Merged: PG17.8/Neon native engine, local state/supervision, branches, connections, CLI and MCP | Native engine, runtime and installed application gates retained |

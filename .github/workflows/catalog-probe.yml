@@ -18,7 +18,6 @@ on:
       - 'install/native/test_unity_catalog.py'
       - 'e2e/native/catalog/**'
       - 'e2e/native/sync_surfaces.py'
-      - 'e2e/native/governed-console/**'
       - 'e2e/native/identity/**'
       - 'e2e/native/iam/pins.lock.json'
       - '.github/workflows/catalog-probe.yml'
@@ -53,11 +52,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Build console and install browser qualification tools
+      - name: Build the console assets the catalog service serves
         run: |
           npm ci --prefix console --no-audit --no-fund
           npm run build --prefix console
-          npm exec --prefix console -- playwright install --with-deps chromium
       - name: Frozen worker contracts
         run: python -m unittest discover -s python/analytics -p test_session.py
       - name: Build the platform service owner
@@ -135,14 +133,6 @@ jobs:
             --bundle build/baseline/supabricks/engine --helpers build/baseline/supabricks/helpers \
             --python "$PWD/python/analytics/.venv/bin/python" --worker python/analytics/export.py \
             --catalog-runtime build/uc-runtime --report build/reports/sync-surfaces.json
-      - name: Signed-in managed sync browser journey
-        if: runner.os == 'Linux'
-        run: |
-          python e2e/native/governed-console/qualify.py --binary target/release/supabricks \
-            --release build/baseline/supabricks --uc-runtime build/uc-runtime \
-            --execution-config "$RUNNER_TEMP/uc094-runtime.json" --console console \
-            --sync --python "$PWD/python/analytics/.venv/bin/python" --worker python/analytics/export.py \
-            --report build/reports/sync-browser.json
       - name: Probe offline on Linux
         if: runner.os == 'Linux'
         run: |
@@ -187,31 +177,6 @@ jobs:
             "$(command -v python)" e2e/native/catalog/service.py \
             --release build/baseline/supabricks --binary target/release/supabricks \
             --uc-runtime build/uc-runtime --report build/reports/service.json
-      - name: Qualify catalog browser workflow offline on Linux
-        if: runner.os == 'Linux'
-        run: |
-          python_path=$(command -v python)
-          node_path=$(command -v node)
-          sudo unshare --net /bin/bash -c '
-            set -euo pipefail
-            ip link set lo up
-            exec runuser -u "$1" -- env PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-              SUPABRICKS_CONSOLE_NETWORK_EVIDENCE="unprivileged loopback-only Linux network namespace" \
-              "$2" e2e/native/catalog/console.py \
-              --release build/baseline/supabricks --binary target/release/supabricks \
-              --uc-runtime build/uc-runtime --console console --node "$3" \
-              --report build/reports/browser.json
-          ' bash "$(id -un)" "$python_path" "$node_path"
-      - name: Qualify catalog browser workflow offline on macOS
-        if: runner.os == 'macOS'
-        run: |
-          sandbox-exec -f e2e/native/catalog/offline-macos.sb \
-            env PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-            SUPABRICKS_CONSOLE_NETWORK_EVIDENCE="macOS sandbox; external outbound connections and Homebrew denied" \
-            "$(command -v python)" e2e/native/catalog/console.py \
-            --release build/baseline/supabricks --binary target/release/supabricks \
-            --uc-runtime build/uc-runtime --console console --node "$(command -v node)" \
-            --report build/reports/browser.json
       - name: Reclaim completed fixture release copies
         run: |
           python - <<'PYTHON'

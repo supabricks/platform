@@ -26,8 +26,10 @@ Chromium on both targets; on macOS use `console --no-open` and paste the private
 launch URL into Chromium instead of the OS's default Safari.
 
 [R04 qualification](../../docs/architecture/r04-local-release.md) emits the
-`r04-evidence` artifact with both archive identities, source pins, browser versions,
-fixture hashes and sampled throughput/resources. Build/test tooling is not a
+`r04-evidence` artifact with both archive identities, source pins,
+fixture hashes and sampled throughput/resources. While the console is rebuilt
+it is a placeholder page: R04 runs no console browser suite and issues no
+governed receipt, and the walkthrough above applies to archives up to alpha.36. Build/test tooling is not a
 runtime dependency. This artifact supplements the existing notebook evidence.
 
 UC08 adds the installed `CATALOG-DEMO.md` [two-project walkthrough](../../docs/handbook/catalog-demo.md)

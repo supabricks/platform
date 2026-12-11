@@ -1,4 +1,5 @@
 """Completion cannot be inferred from green but partial or mixed-archive reports."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -8,7 +9,7 @@ from demo import FILES
 from catalog_evidence import expected_build, REQUIRED, MINIMUM, digest, ROOT
 from test_sail import sample_report
 from environment_evidence import SUITES, MACOS_NETWORK_TRANSITION
-from release_evidence import collect, markdown
+from release_evidence import collect, governed_receipt, markdown
 from test_project_evidence import fixture as project_fixture
 from test_governed_evidence import fixture as governed_fixture
 
@@ -40,8 +41,8 @@ class ReleaseEvidence(unittest.TestCase):
                         if target == 'macos-arm64':
                             data['network_transition'] = dict(MACOS_NETWORK_TRANSITION)
                     self.write(target,suite,name,data)
-            self.write(target,'release-console','console.json',dict(status='passed',checks=self.checks(39)+['PK06 check-'+str(n) for n in range(10)],
-                release_sha256=HASH,release_identity=HASH,release_version='alpha',browser='153.0.1.2',network_qualification='isolated',demo={name:HASH for name in FILES}))
+            self.write(target,'release-console','console.json',dict(status='passed',checks=self.checks(3),
+                release_sha256=HASH,release_identity=HASH,release_version='alpha',network_qualification='isolated',demo={name:HASH for name in FILES}))
             measured=dict(source_bytes=100,rows=2,duration_ms=10,peak_rss_bytes=100)
             self.write(target,'release-ingest','ingest.json',dict(status='passed',checks=self.checks(39),
                 release=dict(identity=HASH,version='alpha',verified=True),network_evidence='isolated',qualification=dict(source_sha256=HASH,**measured),
@@ -59,7 +60,7 @@ class ReleaseEvidence(unittest.TestCase):
                 cleanup=dict(exit_code=0,timed_out=False,leaked_descendants=0,remaining_descendants=0,descendants_observed=5),
                 checks=sorted(required)+self.checks(MINIMUM[name])) for name,required in REQUIRED.items()}
             suites['recovery']['checks'].append('bounded_filesystem_enospc_publishes_no_backup_and_preserves_source')
-            self.write(target,'release-catalog','catalog.json',dict(status='passed',checks=self.checks(5),
+            self.write(target,'release-catalog','catalog.json',dict(status='passed',checks=self.checks(4),
                 release_identity=HASH,archive=env['archives']['new'],source=env['source'],
                 network_evidence='isolated',unity_catalog=build,uc_build_sha256=HASH,
                 demo={'CATALOG-DEMO.md':digest(ROOT/'docs/handbook/catalog-demo.md')},
@@ -90,8 +91,8 @@ class ReleaseEvidence(unittest.TestCase):
     def test_complete_release_includes_all_suites_and_sanitized_metrics(self):
         self.change('release-ingest','ingest.json',lambda d:d['formats']['json']['budget'].update(sql='secret SQL',rows_payload=['secret rows'],path='/private/source'))
         report=self.collect()
-        self.assertEqual(len(report['targets']['linux-x86_64']['reports']),17)
-        self.assertEqual(len(report['targets']['macos-arm64']['reports']),14)
+        self.assertEqual(len(report['targets']['linux-x86_64']['reports']),16)
+        self.assertEqual(len(report['targets']['macos-arm64']['reports']),13)
         self.assertNotIn('secret SQL',json.dumps(report))
         self.assertNotIn('secret rows',json.dumps(report))
         self.assertNotIn('/private',json.dumps(report))
@@ -109,14 +110,39 @@ class ReleaseEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'mixed release'):self.collect()
                 path.write_text(old)
 
-    def test_old_or_duplicate_browser_coverage_cannot_pass(self):
-        for checks in (self.checks(39), ['same']*49):
+    def test_short_or_duplicate_installation_checks_cannot_pass(self):
+        for checks in (self.checks(2), ['same']*3):
             self.change('release-console','console.json',lambda d:d.update(checks=checks))
             with self.assertRaisesRegex(ValueError,'incomplete checks'):self.collect()
 
-    def test_packaging_coverage_cannot_be_replaced_by_other_checks(self):
-        self.change('release-console','console.json',lambda d:d.update(checks=self.checks(49)))
-        with self.assertRaisesRegex(ValueError,'missing PK06'):self.collect()
+    def test_installation_of_another_archive_or_version_cannot_pass(self):
+        path=self.root/'release-console-linux-x86_64/console.json';old=path.read_text()
+        for mutate in (lambda d:d.update(release_identity=OTHER),lambda d:d.update(release_version='old'),
+                       lambda d:d.update(network_qualification='')):
+            self.change('release-console','console.json',mutate)
+            with self.assertRaises(ValueError):self.collect()
+            path.write_text(old)
+
+    def test_no_governed_receipt_while_the_profile_is_unqualified(self):
+        report=self.collect()
+        governed=report['targets']['linux-x86_64']['governed']
+        self.assertEqual(governed['status'],'unqualified')
+        self.assertIn('not qualified, and no receipt is issued',markdown(report))
+        path=self.root/'r04-evidence.json';path.write_text(json.dumps(report))
+        receipt=self.root/'r04-evidence.governed.json';receipt.write_text('{"status":"passed"}')
+        self.assertFalse(governed_receipt(report,path))
+        self.assertFalse(receipt.exists())
+
+    def test_a_qualified_profile_gets_a_private_receipt_bound_to_the_report(self):
+        report=self.collect()
+        report['targets']['linux-x86_64']['governed']['status']='passed'
+        path=self.root/'r04-evidence.json';path.write_text(json.dumps(report))
+        self.assertTrue(governed_receipt(report,path))
+        receipt=self.root/'r04-evidence.governed.json'
+        self.assertEqual(receipt.stat().st_mode&0o777,0o600)
+        value=json.loads(receipt.read_text())
+        self.assertEqual(value['release_identity'],HASH)
+        self.assertEqual(value['r04_sha256'],hashlib.sha256(path.read_bytes()).hexdigest())
 
     def test_wrong_console_worker_version_and_demo_are_rejected(self):
         path=self.root/'release-environment-lifecycle-linux-x86_64/qualification.json'
@@ -135,7 +161,7 @@ class ReleaseEvidence(unittest.TestCase):
 
     def test_cleanup_network_and_measurement_failures_are_fatal(self):
         for suite,name,mutate in [
-            ('release-notebooks','notebooks.json',lambda d:d['product'].update(cleanup_errors=['failed'])),
+            ('release-notebooks','notebooks.json',lambda d:d['runtime'].update(cleanup_errors=['failed'])),
             ('release-recovery','recovery.json',lambda d:d.update(cleanup_errors=['owned process still alive'])),
             ('release-qualification','network.json',lambda d:d.update(external_destinations=['1.1.1.1'])),
             ('release-qualification','network.json',lambda d:d.update(observed_destinations=0)),
@@ -158,7 +184,8 @@ class ReleaseEvidence(unittest.TestCase):
             lambda d:d['unity_catalog'].update(source_commit='stale'),
             lambda d:d['unity_catalog']['java'].update(version='system Java'),
             lambda d:d['contract'].update(backend_schema=999),
-            lambda d:d['suites']['browser'].update(checks=self.checks(50)),
+            lambda d:d['suites'].update(browser=dict(d['suites']['service'])),
+            lambda d:d['suites']['service'].update(checks=self.checks(50)),
             lambda d:d['suites']['recovery']['checks'].remove('bounded_filesystem_enospc_publishes_no_backup_and_preserves_source'),
             lambda d:d['measurements'].update(catalog_processes_observed=0),
             lambda d:d.update(failure={'gate':'recovery'}),
