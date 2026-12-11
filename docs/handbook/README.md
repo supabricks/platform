@@ -6,6 +6,14 @@
 Use this handbook to run and operate the delivered product. For completion status
 and exact release qualification, use the [delivery ledger](../plans/status.md).
 
+> **The console is being rebuilt.** From the console pin that follows alpha.36,
+> `supabricks console` serves a placeholder page. The guides below that describe
+> work in the browser (the local console, browser imports, the database
+> workspace, notebooks in the browser, the metadata browser, the governed
+> console) describe the [archived console](https://github.com/supabricks/console/tree/current-console-final) and apply
+> to archives up to alpha.36. The CLI, the platform API and the engines are
+> unaffected.
+
 ## Start and operate the stack
 
 | Guide | What it covers |

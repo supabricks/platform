@@ -8,7 +8,8 @@ const reports = {};
 try {
   for (const [name, script] of [
     ["runtime", "frontend/runtime.mjs"],
-    ["product", "../../../console/scripts/qualify-notebooks.mjs"],
+    // The console's notebook journey ("product") returns with the notebook
+    // page of the console being rebuilt.
   ]) {
     const childReport = report.replace(/\.json$/, `-${name}.json`);
     const childArgs = [...args];
@@ -26,7 +27,7 @@ try {
 } catch (e) {
   process.exitCode = 1;
   console.error(
-    "Notebook qualification failed; inspect runtime and product reports.",
+    "Notebook qualification failed; inspect the runtime report.",
   );
 } finally {
   await writeFile(

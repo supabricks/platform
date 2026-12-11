@@ -103,15 +103,15 @@ def collect(directory, revision, console, worker, version):
             return data
 
         from catalog_evidence import collect as catalog_evidence
-        catalog_data = read('release-catalog', 'catalog.json', 5, ('release_identity',))
+        catalog_data = read('release-catalog', 'catalog.json', 4, ('release_identity',))
         catalog = catalog_evidence(catalog_data, env)
-        browser = read('release-console', 'console.json', 49, ('release_sha256',))
-        require(sum(c.startswith('PK06 ') for c in browser['checks']) >= 10, 'browser: missing PK06 packaging coverage')
-        require(browser.get('release_identity') == identity and browser.get('release_version') == version,
-                'browser archive differs')
-        require(isinstance(browser.get('browser'), str) and re.fullmatch(r'\d+(\.\d+){3}', browser['browser']), 'missing browser version')
-        require(browser.get('network_qualification'), 'missing browser network evidence')
-        require(set(browser.get('demo', {})) == set(FILES) and all(sha(v) for v in browser['demo'].values()), 'missing installed demo verification')
+        # The console is a placeholder while it is rebuilt, so this job has no
+        # browser checks: it is the signed installation and the installed demo.
+        installed = read('release-console', 'console.json', 3, ('release_sha256',))
+        require(installed.get('release_identity') == identity and installed.get('release_version') == version,
+                'installed archive differs')
+        require(installed.get('network_qualification'), 'missing installation network evidence')
+        require(set(installed.get('demo', {})) == set(FILES) and all(sha(v) for v in installed['demo'].values()), 'missing installed demo verification')
         ingestion = read('release-ingest', 'ingest.json', 39, ('release', 'identity'))
         require(ingestion['release'].get('verified') is True and ingestion['release'].get('version') == version, 'unverified ingestion release')
         require(ingestion.get('network_evidence'), 'missing ingestion network evidence')
@@ -152,8 +152,8 @@ def collect(directory, revision, console, worker, version):
             source=dict(platform_commit=revision, console_commit=console,
                         console_manifest_sha256=source['console']['manifest_sha256'],
                         console_lock_sha256=source['console']['package_lock_sha256'], ingestion_worker_sha256=worker),
-            browser=dict(engine='Chromium', version=browser['browser'], network=browser['network_qualification']),
-            demo=browser['demo'], notices=dict(files=len(env['notices']), inventory_sha256=digest(env['notices'])),
+            installation=dict(network=installed['network_qualification']),
+            demo=installed['demo'], notices=dict(files=len(env['notices']), inventory_sha256=digest(env['notices'])),
             ingestion=dict(csv_source_sha256=ingestion['qualification']['source_sha256'], csv=metrics(ingestion['qualification']), formats=formats, network=ingestion['network_evidence']),
             baseline=dict(network=baseline['network_qualification'],
                           scope='Daemon and sampled live descendants; excludes harness and CLI. RSS can double-count shared pages and miss short peaks.', measurements={k:metrics(v) for k,v in benchmark['measurements'].items()}),
@@ -166,7 +166,7 @@ def collect(directory, revision, console, worker, version):
             reports[str(path.relative_to(directory))]=dict(sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                 checks=sum(len(v['checks']) for v in governed['reports'].values()))
         else:
-            result['targets'][target]['governed']=dict(status='unsupported',reason='Linux-only qualified isolation profile')
+            result['targets'][target]['governed']=dict(status='unsupported',reason='Linux-only isolation profile')
     return result
 
 
@@ -174,12 +174,15 @@ def markdown(report):
     lines = ['# Qualified local release', '', f"Version: `{report['version']}` · source: `{report['revision']}`", '',
              f"Console source: `{report['console_commit']}`", '',
              f"Sail source: `{report['targets']['linux-x86_64']['sail']['commit']}` (native build on each target)", '',
-             '| Target | Chromium | Checks across reports | Manifest SHA-256 |', '| --- | --- | ---: | --- |']
+             '| Target | Checks across reports | Manifest SHA-256 |', '| --- | ---: | --- |']
     for target, data in report['targets'].items():
-        lines.append(f"| {target} | {data['browser']['version']} | {sum(r['checks'] for r in data['reports'].values())} | `{data['release_sha256']}` |")
-    lines += ['', 'Unity Catalog: `' + report['targets']['linux-x86_64']['catalog']['commit'] + '`; bundled JRE and backend contract recorded per target. Catalog gates include native lifecycle, two-project browser workflow, retained reads and moved-root recovery against each installed archive.', '']
+        lines.append(f"| {target} | {sum(r['checks'] for r in data['reports'].values())} | `{data['release_sha256']}` |")
+    lines += ['', 'The console in these archives is a placeholder page while it is rebuilt. No browser suite of the console ran: the console workflow, package controls, the notebook product journey, the catalog browser workflow and the governed browser suite return with the pages they exercise.']
+    lines += ['', 'Unity Catalog: `' + report['targets']['linux-x86_64']['catalog']['commit'] + '`; bundled JRE and backend contract recorded per target. Catalog gates include native lifecycle, retained reads and moved-root recovery against each installed archive.', '']
     lines += ['The historical macOS notebook predecessor is prepared before isolation. Candidate upgrade, rebuilt/restored kernels and the resolver run under Seatbelt; the JSON evidence records child outbound denial and predecessor process shutdown.', '']
-    lines += ['', 'Governed profile: Linux TLS console, real on-prem identity, native data and isolated execution passed on the same Linux archive. macOS has no governed qualification.', '']
+    governed = report['targets']['linux-x86_64']['governed']
+    lines += ['', 'Governed profile: **not qualified, and no receipt is issued**, so this archive refuses network-facing governed use. '
+              + ', '.join(sorted(governed['reports'])) + ' passed on the Linux archive. Not run: ' + governed['unqualified']['reason'] + ' macOS has no governed qualification.', '']
     lines += ['', '## Ingestion measurements', '',
               'Synthetic fixtures; throughput covers the worker interval, not upload, inspection or total user latency. RSS is sampled and can miss short peaks. Compressed Parquet source throughput is not decoded throughput.', '',
               '| Target | Format | Source bytes | Rows | Worker seconds | Source MiB/s | Sampled peak MiB |', '| --- | --- | ---: | ---: | ---: | ---: | ---: |']
@@ -197,6 +200,28 @@ def markdown(report):
     return '\n'.join(lines)
 
 
+def governed_receipt(report, path):
+    """Write the governed receipt beside the report at path, or make sure none is there.
+
+    The server requires this receipt before it serves the governed profile on a
+    network-facing address. Only a complete governed qualification gets one; a
+    stale receipt must not survive beside a report that does not earn it.
+    """
+    receipt_path = path.with_suffix('.governed.json')
+    linux = report['targets']['linux-x86_64']
+    if linux['governed'].get('status') != 'passed':
+        receipt_path.unlink(missing_ok=True)
+        return False
+    receipt = dict(schema_version=1, status='passed', profile='linux-governed-shared-v1', target='linux-x86_64',
+                   release_identity=linux['release_sha256'], r04_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    import os
+    fd = os.open(receipt_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'w') as out:
+        json.dump(receipt, out, indent=2)
+        out.write('\n')
+    return True
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', required=True, type=Path)
@@ -210,11 +235,8 @@ if __name__ == '__main__':
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2)+'\n')
     args.report.with_suffix('.md').write_text(markdown(report))
-    receipt=dict(schema_version=1,status='passed',profile='linux-governed-shared-v1',target='linux-x86_64',
-                 release_identity=report['targets']['linux-x86_64']['release_sha256'],
-                 r04_sha256=hashlib.sha256(args.report.read_bytes()).hexdigest())
-    import os
-    receipt_path=args.report.with_suffix('.governed.json')
-    fd=os.open(receipt_path,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
-    with os.fdopen(fd,'w') as out:json.dump(receipt,out,indent=2);out.write('\n')
-    print('R04: both local archives and the Linux governed profile qualified')
+    if governed_receipt(report, args.report):
+        print('R04: both local archives and the Linux governed profile qualified')
+    else:
+        print('R04: both local archives qualified; no governed receipt: '
+              + report['targets']['linux-x86_64']['governed']['unqualified']['reason'])

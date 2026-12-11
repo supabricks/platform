@@ -39,7 +39,7 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(collect(self.root, 'final')['status'], 'passed')
 
     def test_stale_report_cannot_complete_new_release(self):
-        self.change('release-environment-console', 'environments.json', release_sha256='old')
+        self.change('release-notebooks', 'notebooks.json', release_sha256='old')
         with self.assertRaisesRegex(AssertionError, 'mixed release'):
             collect(self.root, 'final')
 
@@ -56,11 +56,15 @@ class EvidenceTest(unittest.TestCase):
             self.change('release-packages', 'qualification.json', **fields)
             with self.assertRaises(AssertionError): collect(self.root, 'final')
 
-    def test_nested_notebook_results_must_both_pass(self):
-        self.change('release-notebooks', 'notebooks.json', product=dict(status='failed', checks=list(range(13))))
+    def test_nested_notebook_result_must_pass(self):
+        self.change('release-notebooks', 'notebooks.json', runtime=dict(status='failed', checks=list(range(26))))
         with self.assertRaisesRegex(AssertionError, 'failed suite'): collect(self.root, 'final')
-        self.change('release-notebooks', 'notebooks.json', product=dict(status='passed', checks=[]))
+        self.change('release-notebooks', 'notebooks.json', runtime=dict(status='passed', checks=[]))
         with self.assertRaisesRegex(AssertionError, 'incomplete'): collect(self.root, 'final')
+
+    def test_no_console_browser_suite_is_required(self):
+        self.assertNotIn('release-environment-console', SUITES)
+        self.assertEqual(SUITES['release-notebooks'], {'notebooks.json': {'runtime': 26}})
 
     def test_source_build_or_different_revision_cannot_pass(self):
         for source in (dict(platform_commit='old', platform_dirty=False), dict(platform_commit='final', platform_dirty=True)):

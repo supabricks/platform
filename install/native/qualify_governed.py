@@ -3,6 +3,9 @@
 
 The Docker socket belongs to this trusted test controller, never to a workload.
 All candidate executables, console assets, Python and UC come from the archive.
+
+There is no browser suite: it drove the archived console. governed_evidence.py
+says what that leaves unqualified.
 """
 import argparse
 from functools import partial
@@ -114,7 +117,6 @@ def inside(args):
             'data':[sys.executable,str(ROOT/'e2e/native/governed/qualify.py'),*common,'--release',str(release),'--exact-installed'],
             'sync':[sys.executable,str(ROOT/'e2e/native/installed_sync.py'),'--release',str(release),'--suite','governed'],
             'upgrade':[sys.executable,str(ROOT/'install/native/governed_upgrade.py'),'--release',str(release),'--previous-release',source_config['release']],
-            'browser':[sys.executable,str(ROOT/'e2e/native/governed-console/qualify.py'),*common,'--release',str(release),'--uc-runtime',str(release/'share/unity-catalog'),'--execution-config',str(runtime),'--console',str(args.console),'--exact-installed','--tls'],
         }
         if args.slice:suites={args.slice:suites[args.slice]}
         for name, command in suites.items():
@@ -135,12 +137,9 @@ def inside(args):
             if name=='sync':suite['exact_installed']=value.get('exact_installed')
             if name=='identity':suite['measurements']=value.get('measurements',{})
             if name=='upgrade':suite['predecessor_identity']=value.get('predecessor_identity')
-            if name=='browser':
-                for field in ['revocation_observed_ms','resource_envelope','execution_memory','tls','exact_installed','console_manifest_sha256']:
-                    suite[field]=value.get(field)
             report['suites'][name]=suite
             assert result.returncode==0 and value.get('status') in ('PASS','passed'), name+' failed; inspect private diagnostics'
-            if name in ('browser','sync'):assert value.get('release_identity')==identity
+            if name=='sync':assert value.get('release_identity')==identity
             assert value.get('binary_sha256')==report['binary_sha256'], name+' used another binary'
             assert census.get('leaked_descendants')==0 and census.get('remaining_descendants')==0
             report['checks'].append('exact_installed_'+name)
@@ -162,7 +161,7 @@ def outer(args):
     print('Private UC09.8 diagnostics: '+str(root),flush=True)
     name='sb-uc098-'+uuid.uuid4().hex[:12]
     config=json.loads(args.execution_config.read_text())
-    mounts={ROOT,args.directory.resolve(),args.console.resolve(),args.execution_config.resolve(),
+    mounts={ROOT,args.directory.resolve(),args.execution_config.resolve(),
             Path(config['tools']).resolve(),Path(config['rootfs']).resolve(),Path(config['release']).resolve()}
     # Preparation is online; the execution phase below has no external network.
     for image in [IDP,PINS['rootfs']]:
@@ -175,7 +174,7 @@ def outer(args):
              '-e','SUPABRICKS_QUALIFIER_CONTAINER='+name,'-e','HOME='+str(root/'home'),'-e','TMPDIR='+str(root/'t')]
     for path in sorted(mounts):command += ['--mount',f'type=bind,source={path},target={path},readonly']
     command += [args.image,'python3',str(Path(__file__).resolve()),'--inside','--workspace',str(root),
-                '--directory',str(args.directory.resolve()),'--version',args.version,'--console',str(args.console.resolve()),
+                '--directory',str(args.directory.resolve()),'--version',args.version,
                 '--execution-config',str(args.execution_config.resolve()),'--report',str(root/'governed.json')]
     if args.slice:command += ['--slice',args.slice]
     try:
@@ -202,11 +201,11 @@ def outer(args):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    for field in ['directory','console','execution-config','report']:parser.add_argument('--'+field,type=Path,required=True)
+    for field in ['directory','execution-config','report']:parser.add_argument('--'+field,type=Path,required=True)
     parser.add_argument('--version',default='v0.1.0-alpha.36')
     parser.add_argument('--image',default='supabricks-uc098-qualifier')
     parser.add_argument('--workspace',type=Path)
     parser.add_argument('--inside',action='store_true')
-    parser.add_argument('--slice',choices=['identity','data','sync','browser','upgrade'])
+    parser.add_argument('--slice',choices=['identity','data','sync','upgrade'])
     args=parser.parse_args()
     (inside if args.inside else outer)(args)

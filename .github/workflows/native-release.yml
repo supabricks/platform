@@ -26,7 +26,6 @@ on:
       - 'e2e/native/sync_surfaces.py'
       - 'e2e/native/catalog/**'
       - 'e2e/native/governed/**'
-      - 'e2e/native/governed-console/**'
       - 'e2e/native/identity/**'
       - 'python/execution/**'
       - 'e2e/native/notebooks/**'
@@ -403,6 +402,10 @@ jobs:
           name: release-recovery-${{ matrix.target }}
           path: build/reports/*.json
 
+  # The console is a placeholder page while it is rebuilt, so this job has no
+  # browser workflow. It keeps what else the release evidence takes from it:
+  # the signed installation into a path with spaces and the installed demo.
+  # The console's browser checks return here with its pages.
   release-console:
     needs: assemble
     strategy:
@@ -415,51 +418,36 @@ jobs:
             target: macos-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/build/console-browsers
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - uses: actions/download-artifact@v4
         with:
           name: release-${{ matrix.target }}
           path: build/releases
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install locked browser test machinery before network isolation
-        run: |
-          npm ci --prefix console --no-audit --no-fund
-          npm exec --prefix console -- playwright install --with-deps chromium
-          mkdir -p build/console-reports
-      - name: Installed browser workflow in an isolated Linux network namespace
+      - run: mkdir -p build/console-reports
+      - name: Signed installation and installed demo in an isolated Linux network namespace
         if: runner.os == 'Linux'
         run: |
-          node_path=$(command -v node)
           python_path=$(command -v python)
           sudo unshare --net /bin/bash -c '
             set -euo pipefail
             ip link set lo up
             exec runuser -u "$1" -- env PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-              PLAYWRIGHT_BROWSERS_PATH="$2" \
               SUPABRICKS_CONSOLE_NETWORK_EVIDENCE="Ubuntu 24.04 unprivileged user; isolated network namespace with loopback only" \
-              "$3" install/native/qualify_console.py --directory build/releases \
-              --report build/console-reports/console.json --node "$4" \
-              --harness console/scripts/qualify.mjs
-          ' bash "$(id -un)" "$PLAYWRIGHT_BROWSERS_PATH" "$python_path" "$node_path"
-      - name: Installed browser workflow on macOS with external network denied
+              "$2" install/native/qualify_console.py --directory build/releases \
+              --report build/console-reports/console.json
+          ' bash "$(id -un)" "$python_path"
+      - name: Signed installation and installed demo on macOS with external network denied
         if: runner.os == 'macOS'
         run: |
           sandbox-exec -f install/native/offline-macos.sb \
             /usr/bin/env PATH=/usr/bin:/bin:/usr/sbin:/sbin \
             SUPABRICKS_CONSOLE_NETWORK_EVIDENCE="macOS 15 arm64; Seatbelt denies external networking and Homebrew" \
             "$(command -v python)" install/native/qualify_console.py --directory build/releases \
-            --report build/console-reports/console.json --node "$(command -v node)" \
-            --harness console/scripts/qualify.mjs
+            --report build/console-reports/console.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -604,7 +592,6 @@ jobs:
       - name: Install locked browser test machinery before network isolation
         run: |
           npm ci --prefix e2e/native/notebooks/frontend --no-audit --no-fund
-          npm ci --prefix console --no-audit --no-fund
           npm exec --prefix e2e/native/notebooks/frontend -- playwright install --with-deps chromium
           mkdir -p build/notebook-reports
       - name: Installed browser workflow in an isolated Linux network namespace
@@ -671,49 +658,6 @@ jobs:
         with:
           name: environment-bundle-${{ matrix.target }}
           path: build/package-fixture/environment.zip
-          if-no-files-found: error
-
-  release-environment-console:
-    needs: assemble
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            target: linux-x86_64
-          - runner: macos-15
-            target: macos-arm64
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-${{ matrix.target }}
-          path: build/releases
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Prepare browser qualification
-        run: |
-          npm ci --prefix console --no-audit --no-fund
-          npm exec --prefix console -- playwright install --with-deps chromium
-          mkdir -p build/environment-console-reports
-      - name: Qualify real console package controls against the installed archive
-        run: >-
-          python install/native/qualify_console.py --directory build/releases
-          --report build/environment-console-reports/environments.json
-          --node "$(command -v node)" --harness console/scripts/qualify-environments.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: release-environment-console-${{ matrix.target }}
-          path: build/environment-console-reports/*
           if-no-files-found: error
 
   release-environment-lifecycle:
@@ -893,9 +837,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - uses: actions/download-artifact@v4
         with:
           name: release-linux-x86_64
@@ -905,16 +846,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python -m pip install -r e2e/native/requirements.txt psutil==7.2.2
-          npm ci --prefix console --no-audit --no-fund
           gh run download 35585995786 --repo supabricks/platform --name release-linux-x86_64 --dir "$RUNNER_TEMP/uc098-predecessor"
           python e2e/native/iam/prepare.py \
             --archive "$RUNNER_TEMP/uc098-predecessor/supabricks-v0.1.0-alpha.34-linux-x86_64.tar.gz" \
             --output "$RUNNER_TEMP/uc098-inputs"
           python e2e/native/execution/prepare.py --inputs "$RUNNER_TEMP/uc098-inputs" --output "$RUNNER_TEMP/uc098-runtime.json"
           docker build -f install/native/Dockerfile.governed -t supabricks-uc098-qualifier .
-      - name: Qualify unchanged installed TLS, identity, native data, isolation and backend upgrade offline
+      # No browser suite: it drove the archived console. The release collector
+      # therefore issues no governed receipt; see install/native/governed_evidence.py.
+      - name: Qualify unchanged installed identity, native data, sync and backend upgrade offline
         run: |
-          python install/native/qualify_governed.py --directory build/releases --console console \
+          python install/native/qualify_governed.py --directory build/releases \
             --execution-config "$RUNNER_TEMP/uc098-runtime.json" --report build/governed/governed.json
       - uses: actions/upload-artifact@v4
         if: always()
@@ -976,7 +918,7 @@ jobs:
           if-no-files-found: error
 
   environment-evidence:
-    needs: [release-sync, release-governed, release-catalog, release-projects, clean-linux, isolated-macos, release-recovery, release-console, release-ingest, release-environments, release-notebooks, release-packages, release-environment-console, release-environment-lifecycle]
+    needs: [release-sync, release-governed, release-catalog, release-projects, clean-linux, isolated-macos, release-recovery, release-console, release-ingest, release-environments, release-notebooks, release-packages, release-environment-lifecycle]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -1028,7 +970,7 @@ jobs:
         with:
           pattern: release-sync-*
           path: build/evidence
-      - name: Require complete inherited and governed evidence for the exact releases
+      - name: Require complete inherited evidence for the exact releases; governed has no receipt
         run: |
           python3 install/native/environment_evidence.py --directory build/evidence --revision "${{ github.sha }}" --report build/ne06-evidence.json
           python3 install/native/release_evidence.py --directory build/evidence --revision "${{ github.sha }}" \
